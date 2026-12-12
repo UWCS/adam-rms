@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { dbQuery, seedTenants, type Tenants } from "../tenants";
+import { dbQuery, newSession, oauthUsername, seedTenants, type Tenants } from "../tenants";
 
 /** Signing up, logging in and account recovery, without a session. Uses business A's limited user. */
 
@@ -31,6 +31,16 @@ test("signing in with Google or Microsoft does nothing while they aren't configu
   }
 });
 
+test("signing up with Google or Microsoft never gives a new account an empty username", () => {
+  // Sentry ADAMRMS-BB: a Microsoft account with no first or last name got the username "", and the second one
+  // crashed on the unique index because usernameTaken("") is always false
+  dbQuery("UPDATE users SET users_username = ? WHERE users_userid = ?", ["", tenants.a.users.limited.id]);
+  dbQuery("UPDATE users SET users_username = ? WHERE users_userid = ?", ["devaccount", tenants.b.users.limited.id]);
+  expect(oauthUsername("", "", "devaccount@example.onmicrosoft.com")).toBe("devaccount1");
+  expect(oauthUsername("", "", "")).toMatch(/^user1*$/);
+  expect(oauthUsername("Ada", "Lovelace", "ada@example.com")).toBe("AdaLovelace");
+});
+
 test("api/account/isDefaultAccountEnabled.php says whether the default admin password is still set", async ({ request }) => {
   const response = await (await request.get("/api/account/isDefaultAccountEnabled.php")).json();
   expect(response.result).toBe(true);
@@ -52,6 +62,21 @@ test.describe("password reset", () => {
     const known = await (await request.post("/api/login/forgotPassword.php", { form: { formInput: a.users.limited.email } })).json();
     expect(unknown).toEqual(known);
     expect(codes()).toBe(before + 1);
+  });
+
+  // A mail server that is down, or a wrong SMTP password, used to end the request with a fatal error and an empty
+  // response, on every action that sends an email
+  test("api/login/forgotPassword.php still answers when the SMTP server can't be reached", async ({ request }) => {
+    const { a } = tenants;
+    const settings = { EMAILS_ENABLED: "Enabled", EMAILS_PROVIDER: "SMTP", EMAILS_SMTP_SERVER: "127.0.0.1", EMAILS_SMTP_PORT: "1", EMAILS_SMTP_ENCRYPTION: "None" };
+    for (const [key, value] of Object.entries(settings)) dbQuery("REPLACE INTO config (config_key, config_value) VALUES (?, ?)", [key, value]);
+    try {
+      const response = await request.post("/api/login/forgotPassword.php", { form: { formInput: a.users.limited.email } });
+      expect(await response.text()).toBe(JSON.stringify({ result: true, response: true }));
+      expect(dbQuery("SELECT emailSent_id FROM emailSent WHERE users_userid = ?", [a.users.limited.id])).toEqual([]);
+    } finally {
+      for (const key of Object.keys(settings)) dbQuery("DELETE FROM config WHERE config_key = ?", [key]);
+    }
   });
 
   test("api/account/passwordReset.php asks before resetting, then resets once", async ({ request }) => {
@@ -81,6 +106,39 @@ test.describe("password reset", () => {
     expect(unknown.status()).toBe(302);
     expect(user(a.users.limited.id).users_changepass).toBe(0);
   });
+
+  test("api/account/passwordReset.php won't log a suspended user back in", async ({ request }) => {
+    const { a } = tenants;
+    const code = newCode(a.users.limited.id);
+    dbQuery("UPDATE users SET users_suspended = 1 WHERE users_userid = ?", [a.users.limited.id]);
+    const tokens = () => dbQuery("SELECT authTokens_id FROM authTokens WHERE users_userid = ?", [a.users.limited.id]).length;
+    const before = tokens();
+
+    const reset = await request.post("/api/account/passwordReset.php", { form: { code }, maxRedirects: 0 });
+    expect(await reset.text()).toContain("account is suspended");
+    expect(tokens()).toBe(before);
+    expect(user(a.users.limited.id).users_changepass).toBe(0);
+    expect((await (await request.post("/api/instances/list.php")).json()).result).toBe(false);
+  });
+});
+
+test("a session stops working once its user is suspended", async ({ request }) => {
+  const { a, password } = tenants;
+  const session = await newSession(request, a.users.limited.email, password);
+  expect((await session.api("/api/instances/list.php")).json.result).toBe(true);
+  // Suspending through the API also destroys the user's tokens, so set the flag directly to check the token check itself
+  dbQuery("UPDATE users SET users_suspended = 1 WHERE users_userid = ?", [a.users.limited.id]);
+  expect((await session.api("/api/instances/list.php")).json.result).toBe(false);
+});
+
+test("api/login/magicLogin.php won't send a suspended user a login link", async ({ request }) => {
+  const { a } = tenants;
+  dbQuery("UPDATE users SET users_suspended = 1 WHERE users_userid = ?", [a.users.limited.id]);
+  const tokens = () => dbQuery("SELECT authTokens_id FROM authTokens WHERE users_userid = ? AND authTokens_type = 'app-v2-magic-email'", [a.users.limited.id]).length;
+  const before = tokens();
+  const response = await (await request.post("/api/login/magicLogin.php", { form: { formInput: a.users.limited.email, redirect: "" } })).json();
+  expect(response.result).toBe(false);
+  expect(tokens()).toBe(before);
 });
 
 test("api/account/verifyEmail.php verifies the email the code was sent for", async ({ request }) => {

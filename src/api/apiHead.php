@@ -38,7 +38,8 @@ if (getenv('DEV_MODE') == "true") {
     error_reporting(E_ERROR | E_PARSE);
     ini_set('display_errors', 1);
 } else {
-    error_reporting(0);
+    // Errors are logged rather than shown - see common/head.php
+    error_reporting(E_ALL & ~E_WARNING & ~E_NOTICE & ~E_DEPRECATED & ~E_USER_DEPRECATED);
     ini_set('display_errors', 0);
 }
 
@@ -77,7 +78,7 @@ class assetAssignmentSelector
         if ($assignmentid) $DBLIB->where("assetsAssignments_id", $assignmentid);
         elseif ($linkedassigmentid) $DBLIB->where("assetsAssignments_linkedTo", $linkedassigmentid);
         else return false;
-        $DBLIB->where("projects.instances_id", $AUTH->data['instance_ids'], 'IN');
+        $DBLIB->where("projects.instances_id", $AUTH->data['instance']['instances_id']);
         $DBLIB->where("projects.projects_deleted", 0);
         $DBLIB->where("assets_deleted", 0);
         $DBLIB->where("assetsAssignments_deleted", 0);

@@ -1,20 +1,23 @@
 openapi: 3.0.0
 info:
   title: 'AdamRMS API'
-  description: 'AdamRMS is a free, open source advanced Rental Management System for Theatre, AV & Broadcast. This is the API listing for the v1 API, which is currently in Production and active development. You can find out more about AdamRMS at [https://adam-rms.com](https://adam-rms.com).'
-  termsOfService: 'https://adam-rms.com/legal'
+  description: 'AdamRMS is a free, open source advanced Rental Management System for Theatre, AV & Broadcast. This is the API listing for the v1 API, which is currently in Production and active development. You can find out more about AdamRMS at [https://open-source.adam-rms.com](https://open-source.adam-rms.com).'
+  termsOfService: 'https://open-source.adam-rms.com/legal'
   contact:
-    name: 'AdamRMS Support'
-    url: 'https://github.com/adam-rms'
-    email: support@adam-rms.com
+    name: 'AdamRMS on GitHub'
+    url: 'https://github.com/adam-rms/adam-rms'
   license:
     name: 'GNU Affero General Public License v3.0'
     url: 'https://github.com/adam-rms/adam-rms/blob/main/LICENSE'
   version: v1
 servers:
   -
-    url: 'https://dash.adam-rms.com/api/'
-    description: Production
+    url: 'https://{host}/api/'
+    description: 'Your AdamRMS installation'
+    variables:
+      host:
+        default: your-installation.example
+        description: 'The address of your AdamRMS installation (its root URL, without https://)'
 paths:
   /account/acceptTOS.php:
     get:
@@ -2336,6 +2339,51 @@ paths:
                 properties:
                   result: { description: 'Whether the request was successful', type: boolean }
                 type: object
+  /file/local.php:
+    get:
+      tags:
+        - file_uploads
+      summary: 'Download a locally stored file'
+      description: "Serves a file kept by the Local storage driver. Links are signed and expire, and come from /file/index.php rather than being built by clients.\n"
+      operationId: getLocalFile
+      parameters:
+        -
+          name: f
+          in: query
+          description: 'The file id'
+          required: 'true'
+          schema:
+            type: integer
+        -
+          name: expires
+          in: query
+          description: 'Unix time the link expires'
+          required: 'true'
+          schema:
+            type: integer
+        -
+          name: d
+          in: query
+          description: '1 to download the file, 0 to show it in the browser'
+          required: 'true'
+          schema:
+            type: integer
+        -
+          name: signature
+          in: query
+          description: "The link's signature"
+          required: 'true'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The file'
+        '206':
+          description: 'Part of the file, when a Range header was sent'
+        '403':
+          description: 'The link has expired or its signature is wrong'
+        '404':
+          description: 'The file does not exist, has been deleted, or is not stored locally'
   /file/removeShare.php:
     post:
       tags:
@@ -3176,7 +3224,7 @@ paths:
       tags:
         - instances
       summary: 'Edit Instance Server Config'
-      description: 'Edit an instance as a server administrator. This is typically used for the instance plan, but you can pass any valid parameter from the database of the instance.'
+      description: 'Edit an instance as a server administrator. Sets the name, the server notes, whether the instance is suspended (and why), its storage limit, whether it can store files, and its limits on users, assets and projects.'
       operationId: editInstanceServerAdmin
       parameters:
         -
@@ -3189,9 +3237,33 @@ paths:
               instances_id:
                 description: 'The ID of the instance'
                 type: integer
-              instances_planName:
-                description: 'The instance plan name'
+              instances_name:
+                description: 'The instance name'
                 type: string
+              instances_serverNotes:
+                description: 'Notes only server administrators can see'
+                type: string
+              instances_suspended:
+                description: '1 to suspend the instance, 0 to enable it'
+                type: integer
+              instances_suspendedReason:
+                description: "The reason shown to the instance's users whilst it is suspended"
+                type: string
+              instances_storageLimit:
+                description: 'The storage limit in bytes, 0 is unlimited'
+                type: integer
+              instances_storageEnabled:
+                description: '1 if the instance can store files, 0 if not'
+                type: integer
+              instances_userLimit:
+                description: 'The most users the instance can have, 0 is unlimited'
+                type: integer
+              instances_assetLimit:
+                description: 'The most assets the instance can have, 0 is unlimited'
+                type: integer
+              instances_projectLimit:
+                description: 'The most projects the instance can have, 0 is unlimited'
+                type: integer
             type: object
       responses:
         '200':
@@ -4527,7 +4599,7 @@ paths:
       tags:
         - maintenanceJobs
       summary: 'Send Message'
-      description: "Send a message to a maintenance job  \nRequires Instance Permission MAINTENANCE_JOBS:EDIT:ADD_MESSAGE_TO_JOB\n"
+      description: "Send a message to a maintenance job  \nRequires Instance Permission MAINTENANCE_JOBS:EDIT:ADD_MESSAGE_TO_JOB, and MAINTENANCE_JOBS:MAINTENANCE_JOBS_FILE_ATTACHMENTS:CREATE to attach a file\n"
       operationId: sendMessage
       parameters:
         -
@@ -5300,6 +5372,13 @@ paths:
           required: 'false'
           schema:
             type: number
+        -
+          name: assets_ids
+          in: query
+          description: 'Comma-separated Asset IDs: only these assets, of the ones the other parameters select, are assigned'
+          required: 'false'
+          schema:
+            type: string
       responses:
         '200':
           description: Success
@@ -6130,7 +6209,7 @@ paths:
       tags:
         - recruitment
       summary: 'Accept Vacant Role Application'
-      description: "Accept a vacant role application  \nRequires Instance Permission PROJECTS:PROJECT_CREW:VIEW:VIEW_AND_APPLY_FOR_CREW_ROLES\n"
+      description: "Accept a vacant role application  \nRequires Instance Permission PROJECTS:PROJECT_CREW:EDIT:CREW_RECRUITMENT\n"
       operationId: acceptVacantRoleApplication
       parameters:
         -
@@ -6269,7 +6348,7 @@ paths:
       tags:
         - recruitment
       summary: 'Reject Vacant Role Application'
-      description: "Reject a vacant role application  \nRequires Instance Permission PROJECTS:PROJECT_CREW:VIEW:VIEW_AND_APPLY_FOR_CREW_ROLES\n"
+      description: "Reject a vacant role application  \nRequires Instance Permission PROJECTS:PROJECT_CREW:EDIT:CREW_RECRUITMENT\n"
       operationId: rejectVacantRoleApplication
       parameters:
         -
@@ -6816,7 +6895,7 @@ paths:
       tags:
         - s3files
       summary: 'App Uploader'
-      description: "Upload a file to S3\n"
+      description: "Upload a file through the server, which stores it with the configured storage driver (S3 or Local). Browsers use this for uploads when the Local driver is in use.\n"
       operationId: appUploader
       parameters:
         -
@@ -7298,4 +7377,4 @@ tags:
     description: 'Internal Icon Library'
 externalDocs:
   description: 'AdamRMS Documentation'
-  url: 'https://adam-rms.com'
+  url: 'https://open-source.adam-rms.com'
