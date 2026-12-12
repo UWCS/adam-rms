@@ -1,0 +1,80 @@
+services:
+  db:
+    image: index.docker.io/mysql/mysql-server:8.0
+    command: --default-authentication-plugin=mysql_native_password --innodb-thread-concurrency=0 --sort_buffer_size=512K
+    container_name: adamrmsdb
+    volumes:
+      - db_data:/var/lib/mysql
+    restart: unless-stopped 
+    environment:
+      - MYSQL_DATABASE=adamrms
+      - MYSQL_ROOT_HOST=%
+      - MYSQL_USER=userDocker
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "localhost",
+          "-u",
+          "userDocker",
+          "-ppassDocker"
+        ]
+      timeout: 20s
+      retries: 10
+  adamrms:
+    image: ghcr.io/uwcs/adam-rms:latest 
+    container_name: adamrms
+    restart: unless-stopped 
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DB_HOSTNAME=adamrmsdb
+      - DB_DATABASE=adamrms
+      - DB_USERNAME=userDocker
+      - DB_PASSWORD=${MYSQL_PASSWORD}
+      - DB_PORT=3306
+      - CONFIG_ROOTURL=https://adamrms.uwcs.co.uk
+      - CONFIG_AUTH_JWTKey=${CONFIG_AUTH_JWTKEY}
+      - AWS_ACCESS_KEY_ID=adamrms
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_ENDPOINT_URL=https://s3.uwcs.co.uk
+      - AWS_DEFAULT_REGION=uwcs
+    ports:
+      - 8888:80
+  mysql-backup:
+    image: index.docker.io/databack/mysql-backup:1.5.0
+    restart: unless-stopped
+    container_name: adamrmsdbbackup
+    command: dump
+    environment:
+      - DB_SERVER=adamrmsdb
+      - DB_PORT=3306
+      - DB_USER=userDocker
+      - DB_PASS=${MYSQL_PASSWORD}
+      - DB_NAMES=adamrms
+      - NO_DATABASE_NAME=true
+      - DB_DUMP_FREQUENCY=1440 # Daily
+      - DB_DUMP_BEGIN=+2
+      - COMPRESSION=gzip
+      - DB_DUMP_SAFECHARS=true
+      - NICE=true
+      - DB_DUMP_TARGET=s3://adamrms
+      - AWS_ACCESS_KEY_ID=adamrms
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_ENDPOINT_URL=https://s3.uwcs.co.uk
+      - AWS_DEFAULT_REGION=uwcs
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+volumes:
+  db_data:
+    external: false
+    name: adamrms_db
