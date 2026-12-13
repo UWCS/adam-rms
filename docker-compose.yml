@@ -64,16 +64,24 @@ services:
       - COMPRESSION=gzip
       - DB_DUMP_SAFECHARS=true
       - NICE=true
-      - DB_DUMP_TARGET=s3://adamrms
+      - AWS_S3_FORCE_PATH_STYLE=true
+      - DB_DUMP_TARGET=s3://adamrms/
       - AWS_ACCESS_KEY_ID=adamrms
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
-      - AWS_ENDPOINT_URL=https://s3.uwcs.co.uk
+      - AWS_ENDPOINT_URL=http://minio:9000
       - AWS_DEFAULT_REGION=uwcs
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - backupNet
+      - default
     volumes:
       - /etc/localtime:/etc/localtime:ro
+networks:
+  backupNet:
+    name: adamrmsBackup 
+    external: true 
 volumes:
   db_data:
     external: false
