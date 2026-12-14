@@ -48,7 +48,7 @@ services:
     ports:
       - 8888:80
   mysql-backup:
-    image: index.docker.io/databack/mysql-backup:1.5.0
+    image: index.docker.io/databack/mysql-backup:latest
     restart: unless-stopped
     container_name: adamrmsdbbackup
     command: dump
@@ -64,7 +64,7 @@ services:
       - COMPRESSION=gzip
       - DB_DUMP_SAFECHARS=true
       - NICE=true
-      - AWS_S3_FORCE_PATH_STYLE=true
+      - AWS_PATH_STYLE=true
       - DB_DUMP_TARGET=s3://adamrms/
       - AWS_ACCESS_KEY_ID=adamrms
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
